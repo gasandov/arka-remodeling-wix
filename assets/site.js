@@ -21,13 +21,7 @@ var D={
   {n:'Whole Home Remodeling',d:'One accountable team to renovate multiple rooms or your entire home.'},
   {n:'Outdoor Living Spaces',d:'Decks, patios and outdoor kitchens made for Pacific Northwest living.'},
   {n:'ADU and DADU Construction',d:'Accessory and detached dwelling units, from design and permits to move-in day.'}],
- projects:[
-  {s:'lakeview-modern-kitchen',t:'Lakeview Modern Kitchen',l:'Kirkland, WA',scope:['Full kitchen remodel','Custom cabinetry','Quartz countertops','Lighting and electrical']},
-  {s:'spa-style-primary-bath',t:'Spa-Style Primary Bath',l:'Sammamish, WA',scope:['Primary bathroom remodel','Walk-in shower and soaking tub','Heated tile floors','Custom vanity']},
-  {s:'craftsman-home-addition',t:'Craftsman Home Addition',l:'Redmond, WA',scope:['Second-story addition','Structural framing','Interior finishes','Permits and inspections']},
-  {s:'daylight-basement-suite',t:'Daylight Basement Suite',l:'Issaquah, WA',scope:['Basement finishing','Bathroom and wet bar','Egress windows','Flooring and lighting']},
-  {s:'backyard-adu',t:'Backyard ADU',l:'West Seattle, WA',scope:['Detached ADU construction','Design and permitting','Utilities hookup','Full interior finish']},
-  {s:'outdoor-living-retreat',t:'Outdoor Living Retreat',l:'Bainbridge Island, WA',scope:['Covered patio and deck','Outdoor kitchen','Landscape lighting','Fire feature']}],
+ projects:[],
  team:null,
  cities:{pri:['Redmond','Issaquah','Sammamish','Newcastle'],more:['Kirkland','Bellevue','Bainbridge Island','West Seattle','Bothell','Kenmore','Woodinville','Mercer Island']}
 };
@@ -39,6 +33,8 @@ function pic(url,label,i){return url?'<img class="cover" loading="lazy" src="'+e
 function here(){return location.pathname.split('/').pop()||'index.html'}
 function slug(n){return String(n||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')}
 /* ===== Wix visitor API ===== */
+var cmsLayer=import('./wix-data.mjs');
+var mediaLayer=import('./project-media.mjs');
 var tok=null;
 function token(){
  if(tok&&tok.exp>Date.now())return Promise.resolve(tok.t);
@@ -65,21 +61,21 @@ function imgList(v){
  return v.map(imgUrl).filter(Boolean);
 }
 function items(coll){
- return api('POST','/wix-data/v2/items/query',{dataCollectionId:coll,query:{paging:{limit:100}}}).then(function(r){
-  return (r.dataItems||[]).map(function(x){return x.data||{}}).filter(function(d){return d.show!==false}).sort(function(a,b){
+ return cmsLayer.then(function(layer){return layer.collectionItems(coll)}).then(function(rows){
+  return rows.filter(function(d){return d.show!==false}).sort(function(a,b){
    var x=typeof a.order==='number'?a.order:1e9,y=typeof b.order==='number'?b.order:1e9;return x-y});
  });
 }
 function list(s){return String(s||'').split(/\r?\n|,/).map(function(x){return x.trim()}).filter(Boolean)}
 function loadCMS(){
- var get=function(c){return items(c).catch(function(){return null})};
+ var get=function(c){return items(c).catch(function(error){console.error(c+' could not be loaded',error);if(c==='Projects')D.projectError=true;return null})};
  return Promise.all([get('Projects'),get('Team'),get('Services'),get('Settings'),get('Reviews')]).then(function(r){
   var p=r[0],tm=r[1],sv=r[2],st=r[3],rv=r[4];
-  if(p&&p.length)D.projects=p.filter(function(x){return x.title}).map(function(x){
+  if(p)D.projects=p.filter(function(x){return x.title}).map(function(x){
    var g=imgList(x.gallery);
-   return {s:x.slug||slug(x.title),t:x.title,l:x.location||'',scope:list(x.scope),img:imgUrl(x.mainPhoto)||g[0]||'',gallery:g};
+   return {id:x._id,mainImg:imgUrl(x.mainPhoto),s:x.slug||slug(x.title),t:x.title,l:x.location||'',brief:typeof x.brief==='string'?x.brief.trim():'',scope:list(x.scope),img:imgUrl(x.mainPhoto)||g[0]||'',gallery:g};
   });
-  if(rv&&rv.length)D.reviews=rv.filter(function(x){return x.comment}).map(function(x){return {n:x.reviewerName||'',t:x.comment,st:typeof x.starRating==='number'?x.starRating:5,reply:x.replyText||'',date:x.createTime||''}});
+  if(rv&&rv.length)D.reviews=rv.filter(function(x){return x.comment}).map(function(x){return {n:x.reviewerName||'',t:x.comment,st:typeof x.starRating==='number'?x.starRating:5,date:x.createTime||''}});
   if(tm&&tm.length)D.team=tm.filter(function(x){return x.name}).map(function(x){return {n:x.name,r:x.role||'',b:x.bio||'',img:imgUrl(x.photo)}});
   if(sv&&sv.length)D.services=sv.filter(function(x){return x.name}).map(function(x){return {n:x.name,d:x.description||'',img:imgUrl(x.photo)}});
   if(st&&st.length){var s=st[0];
@@ -95,7 +91,18 @@ function loadCMS(){
    var hp=imgList(s.heroPhotos);if(hp.length)D.hero=hp;
    if(typeof s.sampleLabels==='boolean')D.sample=s.sampleLabels;
   }
+  if($('#proj-detail')||$('#proj-gallery')){
+   var q=new URLSearchParams(location.search).get('p');
+   var project=D.projects.filter(function(x){return x.s===q})[0];
+   if(project&&project.id)return loadProjectHighlights(project);
+  }
  });
+}
+/* Highlights are explicitly linked to a project; never infer image pairings. */
+function loadProjectHighlights(project){
+ return cmsLayer.then(function(layer){return layer.collectionItems('ProjectHighlights',[{field:'project',op:'eq',value:project.id}])}).then(function(rows){
+  project.highlights=rows.map(function(row,i){return {after:imgUrl(row.afterPhoto),before:imgUrl(row.beforePhoto),title:typeof row.title==='string'?row.title.trim():'',order:typeof row.order==='number'?row.order:1e9,index:i}}).filter(function(row){return row.after}).sort(function(a,b){return a.order-b.order||a.index-b.index});
+ }).catch(function(error){project.highlightError=true;console.error('Project highlights could not be loaded',error)});
 }
 /* ===== header / footer ===== */
 var navBound=false;
@@ -134,22 +141,183 @@ function projects(detail){
  var g=$('#proj-grid');
  if(g)g.innerHTML=D.projects.map(function(p,i){return '<a class="pcard" href="project.html?p='+encodeURIComponent(p.s)+'"><div class="im">'+pic(p.img,p.t,i)+'</div><p>'+esc(p.t)+'<small>'+esc(p.l)+'</small></p></a>'}).join('');
  var d=$('#proj-detail');
- if(d&&detail){var q=new URLSearchParams(location.search).get('p');var p=D.projects.filter(function(x){return x.s===q})[0]||D.projects[0];
-  if(!p){d.innerHTML='<p class="empty">Project not found. <a href="projects.html">Back to Projects</a></p>';return}
-  var idx=D.projects.indexOf(p);
+ if(d&&detail){var q=new URLSearchParams(location.search).get('p');var p=D.projects.filter(function(x){return x.s===q})[0];
+  if(!p){d.innerHTML='<p class="empty">'+(D.projectError?'Projects could not be loaded. Please try again.':'Project not found.')+' <a href="projects.html">Back to Projects</a></p>';return}
   document.title=p.t+' | ARKA Remodeling';
-  var photos=(p.gallery&&p.gallery.length)?p.gallery:(p.img?[p.img]:[]);
-  var n=Math.max(5,photos.length),slots=[];for(var k=0;k<n;k++)slots.push(k);
-  d.innerHTML=(D.sample?'<span class="sample-note">Sample project &mdash; photos and details coming soon</span>':'')+'<div class="eyebrow">'+esc(p.l)+'</div><h1>'+esc(p.t)+'</h1><h3 style="margin-top:1.4em">Scope of work</h3><ul class="checks">'+p.scope.map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul><div class="btns"><a class="btn" href="contact.html#estimate">Get a Free Estimate</a><a class="btn ghost" href="tel:'+esc(D.tel)+'">Call '+esc(D.phone)+'</a><a class="btn ghost" href="projects.html">All Projects</a></div><div class="gal">'+slots.map(function(k){return '<div class="im">'+pic(photos[k],p.t+' photo '+(k+1),idx+k)+'</div>'}).join('')+'</div>'}
+  var scope=(p.scope||[]).filter(function(x){return String(x).trim()});
+  var brief=typeof p.brief==='string'?p.brief.trim():'';
+  d.innerHTML='<div class="eyebrow">'+esc(p.l)+'</div><h1>'+esc(p.t)+'</h1>'+(brief?'<div class="project-brief">'+brief.split(/\n\s*\n/).map(function(paragraph){return '<p>'+esc(paragraph).replace(/\r?\n/g,'<br>')+'</p>'}).join('')+'</div>':'')+(scope.length?'<section class="project-scope"><h2>Scope of work</h2><ul class="checks">'+scope.map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul></section>':'')+'<div class="btns"><a class="btn" href="contact.html#estimate">Get a Free Estimate</a><a class="btn ghost" href="tel:'+esc(D.tel)+'">Call '+esc(D.phone)+'</a><a class="btn ghost" href="projects.html">All Projects</a></div><div id="project-media"></div>';
+  setProjectMetadata(p,false);
+  projectHighlights(d,p);
+ }
 }
+function mediaIdentity(url){return window.ARKAMedia.mediaIdentity(url)}
+function setProjectMetadata(project,gallery){
+ var title=project.t+(gallery?' — Gallery':'')+' | ARKA Remodeling';
+ var description=(gallery?'View the photo gallery for ':'Explore ')+project.t+(project.l?' in '+project.l:'')+'.';
+ document.title=title;
+ [['meta[name="description"]','content',description],['meta[property="og:title"]','content',title],['meta[property="og:description"]','content',description],['meta[property="og:url"]','content',location.origin+location.pathname+'?p='+encodeURIComponent(project.s)],['link[rel="canonical"]','href',location.origin+location.pathname+'?p='+encodeURIComponent(project.s)]].forEach(function(x){var el=$(x[0]);if(el)el.setAttribute(x[1],x[2])});
+ if(project.img){var image=$('meta[property="og:image"]');if(image)image.content=project.img}
+}
+function photoButton(photo,index){return '<button type="button" class="im project-photo" data-photo="'+index+'" aria-haspopup="dialog" aria-label="'+esc('Enlarge '+photo.label)+'">'+pic(photo.url,photo.label,index)+'<span class="photo-enlarge" aria-hidden="true">View larger</span></button>'}
+function projectGallery(){
+ var root=$('#proj-gallery');if(!root)return;
+ var key=new URLSearchParams(location.search).get('p'),project=D.projects.filter(function(p){return p.s===key})[0];
+ if(!project){root.innerHTML='<h1>'+(D.projectError?'Projects could not be loaded':'Project not found')+'</h1><p><a href="projects.html">Back to Projects</a></p>';return}
+ setProjectMetadata(project,true);
+ var photos=window.ARKAMedia.galleryPhotos(project);
+ root.innerHTML='<div class="eyebrow">'+esc(project.l)+'</div><h1>'+esc(project.t)+'</h1><p><a class="btn ghost" href="project.html?p='+encodeURIComponent(project.s)+'">Back to project</a></p>'+(photos.length?'<div class="gal gallery-grid">'+photos.map(photoButton).join('')+'</div>':'<p class="empty">No gallery photos are available yet.</p>');
+ projectViewer(root,photos);
+}
+function projectHighlights(container,project){
+ var host=$('#project-media',container),images=[],highlights=(project.highlights||[]).slice();
+ var gallery=project.gallery||[];
+ if(!highlights.length){
+  var fallback=project.mainImg||gallery[0]||project.img;
+  if(fallback)highlights=[{after:fallback,before:'',title:'',fallback:true}];
+ }
+ function add(url,label,key){var index=images.length;images.push({url:url,label:project.t+' — '+label,group:label,groupKey:key});return index}
+ highlights.forEach(function(highlight,i){
+  var key='highlight-'+i;
+  highlight.afterIndex=add(highlight.after,highlight.fallback?'Project photo':'After',key);
+  if(highlight.before){highlight.beforeIndex=add(highlight.before,'Before',key)}
+ });
+ var galleryImages=window.ARKAMedia.galleryPhotos(project);
+ var preview=window.ARKAMedia.previewPhotos(project,highlights);
+ var galleryStart=images.length;images=images.concat(galleryImages);
+ var previewHtml='<section class="project-photos" aria-label="Project gallery">'+(preview.length?'<h2>More project photos</h2><div class="gal project-preview">'+preview.map(function(photo){return photoButton(photo,galleryStart+galleryImages.findIndex(function(item){return mediaIdentity(item.url)===mediaIdentity(photo.url)}))}).join('')+'</div>':'')+(galleryImages.length?'<div class="btns"><a class="btn ghost" href="gallery.html?p='+encodeURIComponent(project.s)+'">Show more</a></div>':'<p class="empty">No additional gallery photos are available yet.</p>')+'</section>';
+ if(!highlights.length){host.innerHTML=previewHtml;projectViewer(container,images);return}
+ var total=highlights.length,current=0;
+ function icon(name){
+  var paths={previous:'<path d="m15 5-7 7 7 7"/>',next:'<path d="m9 5 7 7-7 7"/>',expand:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/>'};
+  return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';
+ }
+ host.innerHTML='<section class="project-highlights" aria-label="Project highlights"><h2>Project highlights</h2>'+(project.highlightError?'<p role="status">Project highlights could not be loaded. Showing available project photos.</p>':'')+'<div class="highlight-title" id="highlight-title"></div><div class="carousel-frame"><div id="highlight-content"></div><button type="button" class="carousel-control carousel-prev" id="highlight-prev" aria-label="Previous highlight"'+(total<2?' hidden':'')+'>'+icon('previous')+'</button><button type="button" class="carousel-control carousel-next" id="highlight-next" aria-label="Next highlight"'+(total<2?' hidden':'')+'>'+icon('next')+'</button><button type="button" class="carousel-control carousel-expand" id="highlight-expand" aria-label="Expand highlight" aria-haspopup="dialog">'+icon('expand')+'</button><span class="carousel-counter" id="highlight-counter" aria-live="polite" aria-atomic="true"></span></div><p class="comparison-hint" id="comparison-hint" hidden>Drag the divider to compare before and after.</p><p class="highlight-error" role="status" hidden>An image could not be loaded. Try another highlight or view the available photos below.</p><div class="highlight-thumbnails" aria-label="Choose a project highlight">'+highlights.map(function(item,i){return '<button type="button" class="highlight-thumbnail" data-highlight="'+i+'" aria-label="'+esc('Highlight '+(i+1)+(item.title?': '+item.title:'')+(item.before?' — Before and After':''))+'" aria-pressed="false"><img src="'+esc(item.after)+'" alt="" loading="lazy">'+(item.before?'<span class="thumbnail-badge">Before / After</span>':'')+'</button>'}).join('')+'</div></section>'+previewHtml;
+ var content=$('#highlight-content',host),prev=$('#highlight-prev',host),next=$('#highlight-next',host),expand=$('#highlight-expand',host),thumbs=Array.from(host.querySelectorAll('[data-highlight]'));
+ var comparisonDialog=$('#comparison-viewer');if(comparisonDialog){if(comparisonDialog.open)comparisonDialog.close();comparisonDialog.remove()}
+ comparisonDialog=document.createElement('dialog');comparisonDialog.id='comparison-viewer';comparisonDialog.className='project-viewer comparison-viewer';comparisonDialog.setAttribute('aria-label','Enlarged Before and After comparison');
+ comparisonDialog.innerHTML='<div class="viewer-panel"><div class="viewer-toolbar"><p class="viewer-caption"></p><button type="button" class="viewer-close" aria-label="Close comparison viewer" autofocus>Close <span aria-hidden="true">×</span></button></div><div class="comparison-dialog-content"></div><p class="comparison-hint">Drag the divider or use the arrow keys to compare.</p><p class="highlight-error" role="status" hidden>An image could not be loaded. Close the viewer to try another highlight.</p></div>';
+ document.body.appendChild(comparisonDialog);
+ var comparisonOpener=null,comparisonOverflow='';
+ $('.viewer-close',comparisonDialog).onclick=function(){comparisonDialog.close()};
+ var backdropDown=false;
+ comparisonDialog.addEventListener('pointerdown',function(e){backdropDown=e.target===comparisonDialog});
+ comparisonDialog.addEventListener('click',function(e){if(backdropDown&&e.target===comparisonDialog)comparisonDialog.close();backdropDown=false});
+ comparisonDialog.addEventListener('close',function(){document.body.style.overflow=comparisonOverflow;if(comparisonOpener&&comparisonOpener.isConnected)comparisonOpener.focus()});
+ comparisonDialog.addEventListener('keydown',function(e){
+  if(e.key!=='Tab')return;
+  var close=$('.viewer-close',comparisonDialog),range=$('.comparison-range',comparisonDialog);
+  if(e.shiftKey&&document.activeElement===close){e.preventDefault();range.focus()}
+  else if(!e.shiftKey&&document.activeElement===range){e.preventDefault();close.focus()}
+ });
+ function openComparison(){
+  var item=highlights[current];comparisonOpener=expand;comparisonOverflow=document.body.style.overflow;
+  $('.viewer-caption',comparisonDialog).textContent=item.title||project.t;
+  $('.highlight-error',comparisonDialog).hidden=true;
+  var area=$('.comparison-dialog-content',comparisonDialog);area.innerHTML=projectComparisonMarkup(item,project.t,true);
+  bindProjectComparison(area,$('.highlight-error',comparisonDialog));
+  comparisonDialog.showModal();document.body.style.overflow='hidden';$('.viewer-close',comparisonDialog).focus();
+ }
+ function render(index,scrollThumb){
+  current=index;var item=highlights[index],isMore=!item;
+  $('#highlight-title',host).textContent=item&&item.title||'';$('#highlight-title',host).hidden=!(item&&item.title);
+  $('.highlight-error',host).hidden=true;
+  content.innerHTML=projectComparisonMarkup(item,project.t,false);
+  if(!item.before){var stage=$('.comparison-stage',content);stage.insertAdjacentHTML('beforeend','<button type="button" class="highlight-image-open" data-photo="'+item.afterIndex+'" aria-label="Enlarge '+esc(project.t)+'" aria-haspopup="dialog"></button>')}
+  bindProjectComparison(content,$('.highlight-error',host));
+  $('#comparison-hint',host).hidden=isMore||!item.before;
+  expand.hidden=isMore;expand.removeAttribute('data-photo');
+  if(item){expand.setAttribute('aria-label',item.before?'Expand Before and After comparison':'Enlarge project photo');if(!item.before)expand.setAttribute('data-photo',item.afterIndex)}
+  expand.onclick=item&&item.before?openComparison:null;
+  prev.disabled=current===0;next.disabled=current===total-1;
+  $('#highlight-counter',host).textContent=isMore?'More photos':(current+1)+' / '+highlights.length;
+  thumbs.forEach(function(thumb,i){thumb.setAttribute('aria-pressed',String(i===current))});
+  if(scrollThumb){var selected=thumbs[index],strip=$('.highlight-thumbnails',host);if(selected.offsetLeft<strip.scrollLeft)strip.scrollLeft=selected.offsetLeft;else if(selected.offsetLeft+selected.offsetWidth>strip.scrollLeft+strip.clientWidth)strip.scrollLeft=selected.offsetLeft+selected.offsetWidth-strip.clientWidth}
+  if(document.activeElement===prev&&prev.disabled||document.activeElement===next&&next.disabled)thumbs[index].focus({preventScroll:true});
+ }
+ prev.onclick=function(){if(current>0)render(current-1,true)};next.onclick=function(){if(current<total-1)render(current+1,true)};
+ thumbs.forEach(function(thumb,i){
+  thumb.onclick=function(){render(i,true)};
+  thumb.addEventListener('keydown',function(e){var index=i;if(e.key==='ArrowRight')index=(i+1)%total;else if(e.key==='ArrowLeft')index=(i+total-1)%total;else if(e.key==='Home')index=0;else if(e.key==='End')index=total-1;else return;e.preventDefault();render(index,true);thumbs[index].focus({preventScroll:true})});
+ });
+ render(0,false);projectViewer(container,images);
+}
+function projectComparisonMarkup(item,title,expanded){
+ return '<div class="comparison-stage'+(expanded?' comparison-full':'')+'" style="--reveal:50%"><img class="highlight-image" src="'+esc(item.after)+'" alt="'+esc(title+(item.fallback?' — Project photo':' — After'))+'">'+(item.before?'<img class="highlight-image comparison-before" src="'+esc(item.before)+'" alt="'+esc(title+' — Before')+'"><span class="comparison-label before-label">Before</span><span class="comparison-label after-label">After</span><span class="comparison-divider" aria-hidden="true"><span>↔</span></span><input class="comparison-range" type="range" min="0" max="100" value="50" aria-label="Before and after comparison" aria-valuetext="Before 50%, After 50%">':(!item.fallback?'<span class="comparison-label after-label">After</span>':''))+'</div>';
+}
+function bindProjectComparison(area,error){
+ var stage=$('.comparison-stage',area),range=$('.comparison-range',area);
+ if(range){
+  range.oninput=function(){stage.style.setProperty('--reveal',range.value+'%');range.setAttribute('aria-valuetext','Before '+range.value+'%, After '+(100-Number(range.value))+'%')};
+  function move(e){var box=range.getBoundingClientRect();range.value=String(Math.round(Math.max(0,Math.min(100,(e.clientX-box.left)/box.width*100))));range.oninput()}
+  range.onpointerdown=function(e){if(e.button!==0)return;e.preventDefault();range.focus({preventScroll:true});range.setPointerCapture(e.pointerId);move(e)};
+  range.onpointermove=function(e){if(range.hasPointerCapture(e.pointerId))move(e)};
+  range.onpointerup=function(e){if(range.hasPointerCapture(e.pointerId))range.releasePointerCapture(e.pointerId)};
+ }
+ area.querySelectorAll('.highlight-image').forEach(function(img){img.onerror=function(){error.hidden=false};if(img.complete&&!img.naturalWidth)img.onerror()});
+}
+/* Project photos use a native modal dialog for background inertness and focus containment. */
+function projectViewer(container,images){
+ var old=$('#project-viewer');if(old){if(old.open)old.close();old.remove()}
+ if(!images.length)return;
+ var dialog=document.createElement('dialog');
+ dialog.id='project-viewer';dialog.className='project-viewer';
+ dialog.setAttribute('aria-label','Project photo viewer');
+ dialog.innerHTML='<div class="viewer-panel"><div class="viewer-toolbar"><p class="viewer-caption" aria-live="polite" aria-atomic="true"></p><button type="button" class="viewer-close" aria-label="Close image viewer" autofocus>Close <span aria-hidden="true">×</span></button></div><div class="viewer-stage"></div><p class="viewer-error" role="status" hidden>This image could not be loaded. Try another photo or close the viewer.</p><div class="viewer-navigation"><button type="button" class="viewer-prev" aria-label="Previous photo">← Previous</button><button type="button" class="viewer-next" aria-label="Next photo">Next →</button></div></div>';
+ document.body.appendChild(dialog);
+ var stage=$('.viewer-stage',dialog),caption=$('.viewer-caption',dialog),error=$('.viewer-error',dialog);
+ var close=$('.viewer-close',dialog),prev=$('.viewer-prev',dialog),next=$('.viewer-next',dialog);
+ var index=0,opener=null,overflow='',activeImages=images;
+ $('.viewer-navigation',dialog).hidden=activeImages.length<2;
+ function show(n){
+  if(n<0||n>=activeImages.length)return;
+  index=n;var photo=activeImages[index];
+  caption.textContent=photo.group+' · '+(index+1)+' of '+activeImages.length;
+  prev.disabled=index===0;next.disabled=index===activeImages.length-1;
+  if(document.activeElement===prev&&prev.disabled||document.activeElement===next&&next.disabled)close.focus();
+  error.hidden=true;
+  var img=document.createElement('img');img.alt=photo.label;
+  img.onerror=function(){if(stage.firstChild!==img)return;img.hidden=true;error.hidden=false};
+  stage.replaceChildren(img);img.src=photo.url;
+ }
+ var touchStart=null;
+ stage.addEventListener('touchstart',function(e){if(e.touches.length===1)touchStart={x:e.touches[0].clientX,y:e.touches[0].clientY};else touchStart=null},{passive:true});
+ stage.addEventListener('touchend',function(e){if(!touchStart)return;var t=e.changedTouches[0],dx=t.clientX-touchStart.x,dy=t.clientY-touchStart.y;touchStart=null;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)show(index+(dx<0?1:-1))},{passive:true});
+ close.onclick=function(){dialog.close()};
+ prev.onclick=function(){show(index-1)};next.onclick=function(){show(index+1)};
+ dialog.addEventListener('keydown',function(e){
+  if(e.key==='ArrowLeft'){e.preventDefault();show(index-1)}
+  if(e.key==='ArrowRight'){e.preventDefault();show(index+1)}
+  if(e.key==='Tab'){
+   var buttons=[close,prev,next].filter(function(b){return !b.disabled&&!b.closest('[hidden]')});
+   var first=buttons[0],last=buttons[buttons.length-1];
+   if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+   else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+  }
+ });
+ var backdropDown=false;
+ dialog.addEventListener('pointerdown',function(e){backdropDown=e.target===dialog});
+ dialog.addEventListener('click',function(e){if(e.target===dialog&&backdropDown)dialog.close();backdropDown=false});
+ dialog.addEventListener('close',function(){document.body.style.overflow=overflow;if(opener&&opener.isConnected)opener.focus()});
+ container.onclick=function(e){
+   var button=e.target.closest('[data-photo]');if(!button||!container.contains(button))return;
+   opener=button;overflow=document.body.style.overflow;
+   var selected=images[Number(button.dataset.photo)];if(!selected)return;
+   activeImages=images.filter(function(photo){return (photo.groupKey||photo.group)===(selected.groupKey||selected.group)});
+   $('.viewer-navigation',dialog).hidden=activeImages.length<2;
+   show(activeImages.indexOf(selected));
+   dialog.showModal();document.body.style.overflow='hidden';close.focus();
+ };
+}
+
 function reviews(){
  var r=$('#reviews');if(!r)return;
+ var sa=$('#see-all-reviews');if(sa)sa.href=D.googleReview;
  var link='<a class="btn ghost" href="'+esc(D.googleReview)+'" target="_blank" rel="noopener">See all reviews on Google</a>';
  if(!D.reviews||!D.reviews.length){r.innerHTML='<article><p>Read what homeowners say about working with ARKA on Google.</p><footer>'+link+'</footer></article>';return}
  r.innerHTML=D.reviews.slice(0,3).map(function(x){
-  var reply=x.reply?'<p class="reply"><strong>ARKA replied:</strong> '+esc(x.reply)+'</p>':'';
-  return '<article><div class="stars">'+new Array(Math.max(0,Math.min(5,Math.round(x.st)))+1).join('&#9733;')+'</div><p>&ldquo;'+esc(x.t)+'&rdquo;</p>'+reply+'<footer>'+esc(x.n)+'<small>Google review</small></footer></article>';
- }).join('')+'<div class="btns">'+link+'</div>';
+  return '<article><div class="stars">'+new Array(Math.max(0,Math.min(5,Math.round(x.st)))+1).join('&#9733;')+'</div><p class="rv-text">&ldquo;'+esc(x.t)+'&rdquo;</p><footer>'+esc(x.n)+'<small>Google review</small></footer></article>';
+ }).join('');
 }
 function team(){
  var t=$('#team');if(!t||!D.team||!D.team.length)return;
@@ -159,12 +327,18 @@ function areas(){
  var a=$('#areas');if(!a)return;
  a.innerHTML=D.cities.pri.map(function(c){return '<span class="pill pri">'+esc(c)+'</span>'}).join('')+D.cities.more.map(function(c){return '<span class="pill">'+esc(c)+'</span>'}).join('');
 }
-/* Instagram embeds: one blockquote per post permalink in D.igPosts; embed.js (in the page head) turns them into posts. */
+/* Reels are public metadata from the last successful scheduled sync. */
+var reelRequest=null;
 function build(){
  var b=$('#build');if(!b)return;
- if(!D.igPosts.length){b.innerHTML='<p class="empty">Follow along on Instagram for new project videos.</p>';return}
- b.innerHTML=D.igPosts.map(function(u){return '<blockquote class="instagram-media" data-instgrm-permalink="'+esc(u)+'" data-instgrm-version="14" style="max-width:540px;min-width:280px;width:100%"><a href="'+esc(u)+'" target="_blank" rel="noopener">View this post on Instagram</a></blockquote>'}).join('');
- if(window.instgrm&&window.instgrm.Embeds)window.instgrm.Embeds.process();
+ if(!reelRequest)reelRequest=cmsLayer.then(function(layer){return layer.latestReels()});
+ reelRequest.then(function(reels){
+  if(b.dataset.rendered==='true')return;b.dataset.rendered='true';
+  if(!reels.length){b.innerHTML='<p class="empty">Follow along on Instagram for new project videos.</p>';return}
+  b.innerHTML=reels.map(function(reel){return '<article class="reel"><blockquote class="instagram-media" data-instgrm-permalink="'+esc(reel.permalink)+'" data-instgrm-version="14"><a href="'+esc(reel.permalink)+'" target="_blank" rel="noopener">Watch this reel on Instagram</a></blockquote><a class="reel-fallback" href="'+esc(reel.permalink)+'" target="_blank" rel="noopener">Watch reel on Instagram ↗</a></article>'}).join('');
+  if(window.instgrm&&window.instgrm.Embeds)window.instgrm.Embeds.process();
+  else{var script=$('#instagram-embed-loader');if(!script){script=document.createElement('script');script.id='instagram-embed-loader';script.src='https://www.instagram.com/embed.js';script.async=true;document.head.appendChild(script)}script.onload=function(){if(window.instgrm&&window.instgrm.Embeds)window.instgrm.Embeds.process()}}
+ }).catch(function(error){console.error('Instagram reels could not be loaded',error);b.innerHTML='<p class="empty">Reels could not be loaded. <a href="https://www.instagram.com/arkaremodeling/reels/" target="_blank" rel="noopener">Watch on Instagram</a></p>'});
 }
 function links(){
  var as=document.querySelectorAll('a');
@@ -224,12 +398,13 @@ function form(){
   }).catch(function(){m.className='msg err';m.innerHTML='We could not send your request. Please check your details or call us at <a href="tel:'+esc(D.tel)+'">'+esc(D.phone)+'</a>.';b.disabled=false});
  });
 }
-function paint(detail){chrome();hero();services();projects(detail);reviews();team();areas();build();links();form()}
+function paint(detail){chrome();hero();services();projects(detail);if(detail)projectGallery();reviews();team();areas();build();links();form()}
 document.addEventListener('DOMContentLoaded',function(){
- paint(false);
- blog();
- function fin(){paint(true)}
- var to=setTimeout(fin,6000);
- loadCMS().then(function(){clearTimeout(to);fin()},function(){clearTimeout(to);fin()});
+ mediaLayer.then(function(media){
+  window.ARKAMedia=media;
+  paint(false);blog();
+  var root=$('#proj-detail')||$('#proj-gallery');if(root)root.innerHTML='<p class="empty" role="status">Loading project…</p>';
+  loadCMS().then(function(){paint(true)},function(error){console.error('Site content could not be loaded',error);D.projectError=true;paint(true)});
+ }).catch(function(error){console.error('Site could not be initialized',error);var root=$('#proj-detail')||$('#proj-gallery');if(root)root.textContent='Project photos could not be loaded. Please try again.'});
 });
 })();

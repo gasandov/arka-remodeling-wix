@@ -1,0 +1,30 @@
+name: Sync Instagram reels to Wix
+
+on:
+  schedule:
+    - cron: "37 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instagram-feed-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Refresh Instagram authorization and publish latest five reels
+        run: node scripts/sync-instagram.mjs
+        env:
+          INSTAGRAM_CREDENTIALS: ${{ secrets.INSTAGRAM_CREDENTIALS }}
+          INSTAGRAM_SECRET_WRITE_TOKEN: ${{ secrets.INSTAGRAM_SECRET_WRITE_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ vars.INSTAGRAM_USER_ID }}
+          WIX_API_KEY: ${{ secrets.WIX_API_KEY }}
