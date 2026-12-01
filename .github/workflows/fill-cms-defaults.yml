@@ -1,0 +1,40 @@
+name: Fill missing CMS slugs and order
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview defaults without changing Wix data
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cms-defaults
+  cancel-in-progress: false
+
+jobs:
+  fill-defaults:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate default assignment rules
+        run: node --test tests/cms-defaults.test.mjs
+      - name: Fill missing values in Wix
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            node scripts/fill-cms-defaults.mjs --dry-run
+          else
+            node scripts/fill-cms-defaults.mjs
+          fi
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          WIX_API_KEY: ${{ secrets.WIX_API_KEY }}

@@ -12,7 +12,7 @@ var D={
  ig:'https://www.instagram.com/arkaremodeling/',googleReview:'https://g.page/r/CbCpJO14ZycJEAE/review',pinterest:'https://www.pinterest.com/',
  igPosts:[],
  sample:true,
- hero:[],
+ hero:['https://static.wixstatic.com/media/63d03a_ddbe5bd786ff4bd2bc1f32c3d4a41d21~mv2.png'],
  services:[
   {n:'Bathroom Remodeling',d:'Spa-inspired bathrooms with durable materials, smart layouts and flawless finishes.'},
   {n:'Kitchen Remodeling',d:'From custom cabinetry to lighting and counters, kitchens designed around how you live.'},
@@ -73,7 +73,7 @@ function loadCMS(){
   var p=r[0],tm=r[1],sv=r[2],st=r[3],rv=r[4];
   if(p)D.projects=p.filter(function(x){return x.title}).map(function(x){
    var g=imgList(x.gallery);
-   return {id:x._id,mainImg:imgUrl(x.mainPhoto),s:x.slug||slug(x.title),t:x.title,l:x.location||'',brief:typeof x.brief==='string'?x.brief.trim():'',scope:list(x.scope),img:imgUrl(x.mainPhoto)||g[0]||'',gallery:g};
+   return {id:x._id,mainImg:imgUrl(x.mainPhoto),s:typeof x.slug==='string'?x.slug.trim():'',legacySlug:slug(x.title),t:x.title,l:x.location||'',brief:typeof x.brief==='string'?x.brief.trim():'',scope:list(x.scope),img:imgUrl(x.mainPhoto)||g[0]||'',gallery:g};
   });
   if(rv&&rv.length)D.reviews=rv.filter(function(x){return x.comment}).map(function(x){return {n:x.reviewerName||'',t:x.comment,st:typeof x.starRating==='number'?x.starRating:5,date:x.createTime||''}});
   if(tm&&tm.length)D.team=tm.filter(function(x){return x.name}).map(function(x){return {n:x.name,r:x.role||'',b:x.bio||'',img:imgUrl(x.photo)}});
@@ -92,8 +92,7 @@ function loadCMS(){
    if(typeof s.sampleLabels==='boolean')D.sample=s.sampleLabels;
   }
   if($('#proj-detail')||$('#proj-gallery')){
-   var q=new URLSearchParams(location.search).get('p');
-   var project=D.projects.filter(function(x){return x.s===q})[0];
+   var project=window.ARKAMedia.resolveProject(D.projects,location.search);
    if(project&&project.id)return loadProjectHighlights(project);
   }
  });
@@ -122,9 +121,9 @@ var heroTimer=null;
 function hero(){
  var box=$('#slides');if(!box)return;
  if(heroTimer){clearInterval(heroTimer);heroTimer=null}
- var imgs=D.hero.length?D.hero:[0,1,2,3];
- box.innerHTML=imgs.map(function(u,i){return D.hero.length?'<div class="slide" style="background-image:url(\''+esc(u)+'\')"></div>':'<div class="slide ph'+i+'"></div>'}).join('');
- var s=box.children,k=0;s[0].classList.add('on');
+ var imgs=D.hero;
+ box.innerHTML=imgs.map(function(u){return '<div class="slide'+(imgs.length===1?' still':'')+'" style="background-image:url(\''+esc(u)+'\')"></div>'}).join('');
+ var s=box.children,k=0;if(!s.length)return;s[0].classList.add('on');
  if(s.length>1)heroTimer=setInterval(function(){s[k].classList.remove('on');k=(k+1)%s.length;s[k].classList.add('on')},6000);
 }
 /* ===== renderers ===== */
@@ -136,12 +135,12 @@ function services(){
 }
 function projects(detail){
  var c=$('#proj-car');
- if(c){c.innerHTML='<div class="arrows"><button type="button" id="pl" aria-label="Previous">&#8592;</button><button type="button" id="pr" aria-label="Next">&#8594;</button></div><div class="track" id="trk">'+D.projects.map(function(p,i){return '<a class="card" href="project.html?p='+encodeURIComponent(p.s)+'"><div class="im">'+pic(p.img,p.t,i)+'</div><h3>'+esc(p.t)+'</h3><div class="loc">'+esc(p.l)+'</div><span class="more">View More</span></a>'}).join('')+'</div>';
+ if(c){c.innerHTML='<div class="arrows"><button type="button" id="pl" aria-label="Previous">&#8592;</button><button type="button" id="pr" aria-label="Next">&#8594;</button></div><div class="track" id="trk">'+D.projects.map(function(p,i){return '<a class="card" href="project.html?'+projectQuery(p)+'"><div class="im">'+pic(p.img,p.t,i)+'</div><h3>'+esc(p.t)+'</h3><div class="loc">'+esc(p.l)+'</div><span class="more">View More</span></a>'}).join('')+'</div>';
   var t=$('#trk');$('#pl').onclick=function(){t.scrollBy({left:-t.clientWidth*.8,behavior:'smooth'})};$('#pr').onclick=function(){t.scrollBy({left:t.clientWidth*.8,behavior:'smooth'})}}
  var g=$('#proj-grid');
- if(g)g.innerHTML=D.projects.map(function(p,i){return '<a class="pcard" href="project.html?p='+encodeURIComponent(p.s)+'"><div class="im">'+pic(p.img,p.t,i)+'</div><p>'+esc(p.t)+'<small>'+esc(p.l)+'</small></p></a>'}).join('');
+ if(g)g.innerHTML=D.projects.map(function(p,i){return '<a class="pcard" href="project.html?'+projectQuery(p)+'"><div class="im">'+pic(p.img,p.t,i)+'</div><p>'+esc(p.t)+'<small>'+esc(p.l)+'</small></p></a>'}).join('');
  var d=$('#proj-detail');
- if(d&&detail){var q=new URLSearchParams(location.search).get('p');var p=D.projects.filter(function(x){return x.s===q})[0];
+ if(d&&detail){var p=window.ARKAMedia.resolveProject(D.projects,location.search);
   if(!p){d.innerHTML='<p class="empty">'+(D.projectError?'Projects could not be loaded. Please try again.':'Project not found.')+' <a href="projects.html">Back to Projects</a></p>';return}
   document.title=p.t+' | ARKA Remodeling';
   var scope=(p.scope||[]).filter(function(x){return String(x).trim()});
@@ -151,22 +150,23 @@ function projects(detail){
   projectHighlights(d,p);
  }
 }
+function projectQuery(project){return window.ARKAMedia.projectQuery(project)}
 function mediaIdentity(url){return window.ARKAMedia.mediaIdentity(url)}
 function setProjectMetadata(project,gallery){
  var title=project.t+(gallery?' — Gallery':'')+' | ARKA Remodeling';
  var description=(gallery?'View the photo gallery for ':'Explore ')+project.t+(project.l?' in '+project.l:'')+'.';
  document.title=title;
- [['meta[name="description"]','content',description],['meta[property="og:title"]','content',title],['meta[property="og:description"]','content',description],['meta[property="og:url"]','content',location.origin+location.pathname+'?p='+encodeURIComponent(project.s)],['link[rel="canonical"]','href',location.origin+location.pathname+'?p='+encodeURIComponent(project.s)]].forEach(function(x){var el=$(x[0]);if(el)el.setAttribute(x[1],x[2])});
+ [['meta[name="description"]','content',description],['meta[property="og:title"]','content',title],['meta[property="og:description"]','content',description],['meta[property="og:url"]','content',location.origin+location.pathname+'?'+projectQuery(project)],['link[rel="canonical"]','href',location.origin+location.pathname+'?'+projectQuery(project)]].forEach(function(x){var el=$(x[0]);if(el)el.setAttribute(x[1],x[2])});
  if(project.img){var image=$('meta[property="og:image"]');if(image)image.content=project.img}
 }
 function photoButton(photo,index){return '<button type="button" class="im project-photo" data-photo="'+index+'" aria-haspopup="dialog" aria-label="'+esc('Enlarge '+photo.label)+'">'+pic(photo.url,photo.label,index)+'<span class="photo-enlarge" aria-hidden="true">View larger</span></button>'}
 function projectGallery(){
  var root=$('#proj-gallery');if(!root)return;
- var key=new URLSearchParams(location.search).get('p'),project=D.projects.filter(function(p){return p.s===key})[0];
+ var project=window.ARKAMedia.resolveProject(D.projects,location.search);
  if(!project){root.innerHTML='<h1>'+(D.projectError?'Projects could not be loaded':'Project not found')+'</h1><p><a href="projects.html">Back to Projects</a></p>';return}
  setProjectMetadata(project,true);
  var photos=window.ARKAMedia.galleryPhotos(project);
- root.innerHTML='<div class="eyebrow">'+esc(project.l)+'</div><h1>'+esc(project.t)+'</h1><p><a class="btn ghost" href="project.html?p='+encodeURIComponent(project.s)+'">Back to project</a></p>'+(photos.length?'<div class="gal gallery-grid">'+photos.map(photoButton).join('')+'</div>':'<p class="empty">No gallery photos are available yet.</p>');
+ root.innerHTML='<div class="eyebrow">'+esc(project.l)+'</div><h1>'+esc(project.t)+'</h1><p><a class="btn ghost" href="project.html?'+projectQuery(project)+'">Back to project</a></p>'+(photos.length?'<div class="gal gallery-grid">'+photos.map(photoButton).join('')+'</div>':'<p class="empty">No gallery photos are available yet.</p>');
  projectViewer(root,photos);
 }
 function projectHighlights(container,project){
@@ -185,7 +185,7 @@ function projectHighlights(container,project){
  var galleryImages=window.ARKAMedia.galleryPhotos(project);
  var preview=window.ARKAMedia.previewPhotos(project,highlights);
  var galleryStart=images.length;images=images.concat(galleryImages);
- var previewHtml='<section class="project-photos" aria-label="Project gallery">'+(preview.length?'<h2>More project photos</h2><div class="gal project-preview">'+preview.map(function(photo){return photoButton(photo,galleryStart+galleryImages.findIndex(function(item){return mediaIdentity(item.url)===mediaIdentity(photo.url)}))}).join('')+'</div>':'')+(galleryImages.length?'<div class="btns"><a class="btn ghost" href="gallery.html?p='+encodeURIComponent(project.s)+'">Show more</a></div>':'<p class="empty">No additional gallery photos are available yet.</p>')+'</section>';
+ var previewHtml='<section class="project-photos" aria-label="Project gallery">'+(preview.length?'<h2>More project photos</h2><div class="gal project-preview">'+preview.map(function(photo){return photoButton(photo,galleryStart+galleryImages.findIndex(function(item){return mediaIdentity(item.url)===mediaIdentity(photo.url)}))}).join('')+'</div>':'')+(galleryImages.length?'<div class="btns"><a class="btn ghost" href="gallery.html?'+projectQuery(project)+'">Show more</a></div>':'<p class="empty">No additional gallery photos are available yet.</p>')+'</section>';
  if(!highlights.length){host.innerHTML=previewHtml;projectViewer(container,images);return}
  var total=highlights.length,current=0;
  function icon(name){
